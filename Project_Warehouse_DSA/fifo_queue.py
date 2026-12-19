@@ -1,96 +1,94 @@
-from .models import Product, Batch
-from .hash_table import CustomHashTable
-from .priority_heap import OrderPriorityHeap
-from .fifo_queue import FifoBatchQueue
-from .recent_and_undo import RecentProductTracker, StockUndoManager
+class BatchNode:
+    def __init__(self, batch):
+        self.batch = batch
+        self.next = None
 
 
-class WarehouseEngine:
-    def __init__(self, recent_limit=20):
-        self.products = CustomHashTable(capacity=2048)          # MC1
-        self.orders_by_id = CustomHashTable(capacity=2048)      # Tra cứu / chống trùng mã đơn
-        self.order_queue = OrderPriorityHeap()                  # MC2
-        self.recent_tracker = RecentProductTracker(recent_limit)  # SC2
-        self.undo_manager = StockUndoManager()                  # SC3 (chỉ lưu đúng 1 thao tác gần nhất)                            # SC3 (chỉ lưu đúng 1 thao tác gần nhất)
+class FifoBatchQueue:
+    """
+    SC1: Hàng đợi FIFO tự cài đặt bằng Singly Linked List (head, tail).
+    Hỗ trợ chèn đúng thứ tự thời gian nhập (import_time tăng dần, batch_id tăng dần)
+    và hoàn tác (Undo SC3) trả hàng về đúng đầu hàng đợi mà không phá vỡ thứ tự FIFO.
+    """
+    def __init__(self):
+        self.head = None
+        self.tail = None
 
-    def register_product(self, product_id, name, description=""):
-        pid = CustomHashTable.normalize_key(product_id)
-        if not pid:
-            raise ValueError("Product ID không được rỗng.")
-        if self.products.get(pid) is not None:
-            return False  # Ràng buộc MC1: Product ID duy nhất
-        prod = Product(pid, name, description)
-        prod.batches = FifoBatchQueue()
-        self.products.put(pid, prod)
-        return True
+    def enqueue_in_order(self, batch):
+        new_node = BatchNode(batch)
+        if not self.head:
+            self.head = self.tail = new_node
+            return
 
-    # MC1: Tra cứu chính xác sản phẩm theo Product ID
-    def lookup_product(self, product_id):
-        pid = CustomHashTable.normalize_key(product_id)
-        if not pid:
-            return None, "Mã sản phẩm không được rỗng."
-        prod = self.products.get(pid)
-        if prod is None:
-            # Edge case SC2: Không tồn tại thì không thêm vào danh sách gần đây
-            return None, "Không tìm thấy sản phẩm"
-        self.recent_tracker.touch(pid)
-        return prod, "Tìm thấy sản phẩm."
+        # Nếu nhập đúng thứ tự thời gian >= tail (trường hợp phổ biến nhất): O(1)
+        tail_b = self.tail.batch
+        if (batch.import_time, batch.batch_id) >= (tail_b.import_time, tail_b.batch_id):
+            self.tail.next = new_node
+            self.tail = new_node
+            return
 
-    # Nhập lô hàng mới (hỗ trợ SC1 + SC2 + ghi nhận Undo SC3)
-    def import_batch(self, batch_id, product_id, import_time, qty):
-        bid = CustomHashTable.normalize_key(batch_id)
-        if not bid:
-            return False, "Mã lô không được rỗng."
-        if qty <= 0:
-            return False, "Số lượng nhập phải là số nguyên dương."
-        pid = CustomHashTable.normalize_key(product_id)
-        prod = self.products.get(pid)
-        if prod is None:
-            return False, "Không tìm thấy sản phẩm để nhập kho."
+        # Nếu nạp dữ liệu lịch sử hoặc khôi phục lô cũ hơn head: chèn đúng vị trí
+        if (batch.import_time, batch.batch_id) < (self.head.batch.import_time, self.head.batch.batch_id):
+            new_node.next = self.head
+            self.head = new_node
+            return
 
-        batch = Batch(bid, pid, import_time, qty)
-        prod.batches.enqueue_in_order(batch)
-        self.recent_tracker.touch(pid)
-        self.undo_manager.record_import(pid, batch, qty)
-        return True, f"Đã nhập lô {batch.batch_id} (+{qty}) cho sản phẩm {pid}."
+        curr = self.head
+        while curr.next and (curr.next.batch.import_time, curr.next.batch.batch_id) <= (batch.import_time, batch.batch_id):
+            curr = curr.next
+        new_node.next = curr.next
+        curr.next = new_node
+        if new_node.next is None:
+            self.tail = new_node
 
-    # SC1: Xuất kho theo FIFO (kèm ghi nhận Undo SC3)
-    def export_product_fifo(self, product_id, qty):
-        if qty <= 0:
-            return False, None, "Số lượng xuất phải là số nguyên dương."
-        pid = CustomHashTable.normalize_key(product_id)
-        prod = self.products.get(pid)
-        if prod is None:
-            return False, None, "Không tìm thấy sản phẩm."
+    def total_quantity(self):
+        total = 0
+        curr = self.head
+        while curr:
+            total += curr.batch.qty
+            curr = curr.next
+        return total
 
-        export_records = prod.batches.export_fifo(qty)
-        if export_records is None:
-            # Edge case SC1 & SC3: Thiếu hàng -> từ chối toàn bộ, không tạo Undo mới
-            return False, None, f"Không đủ tồn kho (hiện còn {prod.total_stock}, yêu cầu {qty})."
+    def export_fifo(self, needed_qty):
+        if needed_qty <= 0:
+            raise ValueError("Số lượng xuất phải là số nguyên dương.")
+        if self.total_quantity() < needed_qty:
+            return None  # Edge case SC1: Thiếu hàng -> từ chối toàn bộ, không đổi lô nào
 
-        self.undo_manager.record_export(pid, qty, export_records)
-        summary = [(b.batch_id, taken) for b, taken, _ in export_records]
-        return True, summary, f"Xuất FIFO thành công từ các lô: {summary}"
+        remain = needed_qty
+        # Lưu chi tiết [(batch_object, taken_qty, was_depleted)] để phục vụ Undo SC3
+        export_records = []
 
-    # SC3: Hoàn tác đúng 1 thao tác nhập hoặc xuất kho thành công gần nhất
-    def undo_last_stock_update(self):
-        return self.undo_manager.undo(self.products)
+        while remain > 0 and self.head:
+            oldest_batch = self.head.batch
+            if oldest_batch.qty <= remain:
+                taken = oldest_batch.qty
+                remain -= taken
+                oldest_batch.qty = 0
+                export_records.append((oldest_batch, taken, True))
+                self.head = self.head.next
+                if self.head is None:
+                    self.tail = None
+            else:
+                taken = remain
+                oldest_batch.qty -= taken
+                remain = 0
+                export_records.append((oldest_batch, taken, False))
 
-    # Thêm đơn hàng vào hệ thống
-    def add_order(self, order):
-        if self.orders_by_id.get(order.order_id) is not None:
-            return False, "Mã đơn hàng đã tồn tại."
-        self.orders_by_id.put(order.order_id, order)
-        self.order_queue.push(order)
-        return True, "Đã tiếp nhận đơn hàng."
+        return export_records
 
-    # MC2: Lấy đơn hàng có mức độ ưu tiên cao nhất
-    def get_next_urgent_order(self):
-        order = self.order_queue.pop_highest_priority()
-        if order is None:
-            return None, "Danh sách đơn hàng đang chờ xử lý đang rỗng."
-        return order, f"Đã lấy đơn ưu tiên cao nhất: {order.order_id} (trạng thái -> Đang xử lý)."
-
-    # SC2: Xem danh sách tối đa K = 20 sản phẩm vừa thao tác
-    def get_recent_products(self):
-        return self.recent_tracker.get_recent_ids()
+    def remove_batch_by_id(self, batch_id):
+        curr = self.head
+        prev = None
+        while curr:
+            if curr.batch.batch_id == batch_id:
+                if prev:
+                    prev.next = curr.next
+                else:
+                    self.head = curr.next
+                if curr == self.tail:
+                    self.tail = prev
+                return True
+            prev = curr
+            curr = curr.next
+        return False
