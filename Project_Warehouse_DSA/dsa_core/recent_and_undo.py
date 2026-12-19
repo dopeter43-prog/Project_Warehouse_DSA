@@ -72,3 +72,4 @@ class RecentProductTracker:
             res.append(curr.product_id)
             curr = curr.next
         return res
+
