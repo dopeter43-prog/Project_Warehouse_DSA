@@ -76,18 +76,33 @@ class FifoBatchQueue:
                 export_records.append((oldest_batch, taken, False))
 
         return export_records
+    
+    def _unlink_node(self, prev, curr):
+        if prev:
+            prev.next = curr.next
+        else:
+            self.head = curr.next
+        if curr == self.tail:
+            self.tail = prev
+        curr.next = None
+
+    def remove_batch(self, target_batch):
+        curr = self.head
+        prev = None
+        while curr:
+            if curr.batch is target_batch:
+                self._unlink_node(prev, curr)
+                return True
+            prev = curr
+            curr = curr.next
+        return False
 
     def remove_batch_by_id(self, batch_id):
         curr = self.head
         prev = None
         while curr:
             if curr.batch.batch_id == batch_id:
-                if prev:
-                    prev.next = curr.next
-                else:
-                    self.head = curr.next
-                if curr == self.tail:
-                    self.tail = prev
+                self._unlink_node(prev, curr)
                 return True
             prev = curr
             curr = curr.next
