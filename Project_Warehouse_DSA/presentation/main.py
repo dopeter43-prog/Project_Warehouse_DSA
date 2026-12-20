@@ -5,7 +5,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from dsa_core.models import Order
 from dsa_core.engine import WarehouseEngine
-from Project_Warehouse_DSA.persistence.csv_storage import CsvStorage
+from persistence.csv_storage import CsvStorage
 
 
 

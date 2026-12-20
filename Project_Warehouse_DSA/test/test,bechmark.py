@@ -76,3 +76,5 @@ def run_all_tests():
     assert len(recent) == 20 and recent[0] == "SP25" and "SP01" not in recent
 
     print("-> Tất cả ca kiểm thử đều PASS 100%!\n")
+if __name__ == "__main__":
+    run_all_tests()
