@@ -5,15 +5,21 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from dsa_core.models import Order
 from dsa_core.engine import WarehouseEngine
-from persistence.csv_storage import CsvStorage
+from dsa_core.recent_and_undo import RecentProductTracker, StockUndoManager
+from persistence.csv_storage import CsvStorage, PRODUCTS_FILE, BATCHES_FILE
 
 
 
 def main():
     engine = WarehouseEngine(recent_limit=20)
-    engine.register_product("SP01", "Nước tẩy trang Bioderma 500ml", "Dược mỹ phẩm")
-    engine.import_batch("LO-01", "SP01", 1001, 10)
-    engine.import_batch("LO-02", "SP01", 1002, 20)
+    if os.path.exists(PRODUCTS_FILE) or os.path.exists(BATCHES_FILE):
+        CsvStorage.load_products_and_batches(PRODUCTS_FILE, BATCHES_FILE, engine)
+        engine.recent_tracker = RecentProductTracker(20)
+        engine.undo_manager = StockUndoManager()
+    else:
+        engine.register_product("SP01", "Nước tẩy trang Bioderma 500ml", "Dược mỹ phẩm")
+        engine.import_batch("LO-01", "SP01", 1001, 10)
+        engine.import_batch("LO-02", "SP01", 1002, 20)
     engine.add_order(Order("DH01", [("SP01", 5)], created_time=10, deadline_time=60, priority_level=3))
 
     while True:
@@ -52,7 +58,7 @@ def main():
             _, msg = engine.undo_last_stock_update()
             print(msg)
         elif c == "7":
-            CsvStorage.save_products_and_batches("products.csv", "batches.csv", engine)
+            CsvStorage.save_products_and_batches(PRODUCTS_FILE, BATCHES_FILE, engine)
             print("Đã lưu products.csv và batches.csv.")
             break
 
