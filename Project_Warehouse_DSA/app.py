@@ -5,13 +5,11 @@ from flask import Flask, jsonify, render_template, request
 from dsa_core.engine import WarehouseEngine
 from dsa_core.models import Order
 from dsa_core.recent_and_undo import RecentProductTracker, StockUndoManager
-from persistence.csv_storage import CsvStorage
+from persistence.csv_storage import CsvStorage, PRODUCTS_FILE, BATCHES_FILE
 
 app = Flask(__name__)
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-PRODUCTS_FILE = os.path.join(BASE_DIR, "products.csv")
-BATCHES_FILE = os.path.join(BASE_DIR, "batches.csv")
+
 
 engine = WarehouseEngine(recent_limit=20)
 

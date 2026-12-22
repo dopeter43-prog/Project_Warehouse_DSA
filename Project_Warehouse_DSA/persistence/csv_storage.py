@@ -1,6 +1,9 @@
 import csv
 import os
 from dsa_core.models import Order
+DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+PRODUCTS_FILE = os.path.join(DATA_DIR, "products.csv")
+BATCHES_FILE = os.path.join(DATA_DIR, "batches.csv")
 
 
 class CsvStorage:
