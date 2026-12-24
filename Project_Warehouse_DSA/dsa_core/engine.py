@@ -89,7 +89,7 @@ class WarehouseEngine:
         order = self.order_queue.pop_highest_priority()
         if order is None:
             return None, "Danh sách đơn hàng đang chờ xử lý đang rỗng."
-        return order, f"Đã lấy đơn ưu tiên cao nhất: {order.order_id} (trạng thái -> Đang xử lý)."
+        return order, f"Đã lấy đơn ưu tiên cao nhất: {order.order_id} (trạng thái -> Đã xử lý)."
 
     # SC2: Xem danh sách tối đa K = 20 sản phẩm vừa thao tác
     def get_recent_products(self):
